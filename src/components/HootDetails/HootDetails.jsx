@@ -1,44 +1,115 @@
-import { useState, useEffect, useContext } from 'react';
-import * as hootService from '../../services/hootService';
-import { useParams, Link } from 'react-router';
-import CommentForm from '../CommentForm/CommentForm';
-import { UserContext } from '../../contexts/UserContext';
+import React, { useState, useEffect, useContext } from 'react';
+import { Link, withRouter } from 'react-router';
+import * as hootService from '../services/hootService';
+import { UserContext } from '../contexts/UserContext';
+import CommentForm from './CommentForm';
 
-const HootDetails = (props) => {
-  const { hootId } = useParams();
+const Comment = ({ comment, user, hootId, handleDeleteComment, history }) => {
+  const [showReplyForm, setShowReplyForm] = useState(false);
+
+  const handleAddReply = async (commentFormData) => {
+    const newComment = await hootService.createComment(hootId, {
+      ...commentFormData,
+      parentId: comment._id,
+    });
+    setShowReplyForm(false);
+    return newComment;
+  };
+
+  return (
+    <article style={{ marginLeft: comment.parentId ? '20px' : '0' }}>
+      <header>
+        <p>
+          {`${comment.author?.username || 'Unknown'} posted on
+          ${new Date(comment.createdAt).toLocaleDateString()}`}
+        </p>
+        {comment.author?._id === user?._id && (
+          <>
+            <Link to={`/hoots/${hootId}/comments/${comment._id}/edit`}>Edit</Link>
+            <button onClick={() => handleDeleteComment(comment._id)}>Delete</button>
+          </>
+        )}
+      </header>
+      <p>{comment.text}</p>
+      <button onClick={() => setShowReplyForm(!showReplyForm)}>
+        {showReplyForm ? 'Cancel' : 'Reply'}
+      </button>
+      {showReplyForm && <CommentForm handleAddComment={handleAddReply} />}
+      {comment.replies?.length > 0 && (
+        <div>
+          {comment.replies.map((reply) => (
+            <Comment
+              key={reply._id}
+              comment={reply}
+              user={user}
+              hootId={hootId}
+              handleDeleteComment={handleDeleteComment}
+              history={history}
+            />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+};
+
+const HootDetails = ({ match, handleDeleteHoot, history }) => {
+  const hootId = match.params.hootId;
   const { user } = useContext(UserContext);
   const [hoot, setHoot] = useState(null);
-  console.log('hootId', hootId);
 
   useEffect(() => {
     const fetchHoot = async () => {
-      const hootData = await hootService.show(hootId);
-      setHoot(hootData);
+      try {
+        const hootData = await hootService.show(hootId);
+        setHoot(hootData);
+      } catch (error) {
+        console.error('Error fetching hoot:', error);
+        setHoot(null);
+      }
     };
     fetchHoot();
   }, [hootId]);
 
   const handleAddComment = async (commentFormData) => {
-    const newComment = await hootService.createComment(hootId, commentFormData);
-    setHoot({ ...hoot, comments: [...hoot.comments, newComment] });
+    try {
+      const newComment = await hootService.createComment(hootId, commentFormData);
+      setHoot({ ...hoot, comments: [...hoot.comments, newComment] });
+    } catch (error) {
+      console.error('Error adding comment:', error);
+    }
   };
 
   const handleDeleteComment = async (commentId) => {
-    const deletedComment = await hootService.deleteComment(hootId, commentId);
-    setHoot({
-      ...hoot,
-      comments: hoot.comments.filter((comment) => comment._id !== commentId),
-    });
+    try {
+      await hootService.deleteComment(hootId, commentId);
+      const updatedHoot = await hootService.show(hootId);
+      setHoot(updatedHoot);
+    } catch (error) {
+      console.error('Error deleting comment:', error);
+    }
   };
-
-
-  console.log('hoot state:', hoot);
 
   if (!hoot) return <main>Loading...</main>;
 
-  const visibleComments = hoot.comments.filter(
-    (comment) => user && (comment.author._id === user._id || hoot.author._id === user._id)
-  );
+  const buildCommentTree = (comments) => {
+    const commentMap = {};
+    const tree = [];
+    comments.forEach((comment) => {
+      comment.replies = comment.replies || [];
+      commentMap[comment._id] = comment;
+    });
+    comments.forEach((comment) => {
+      if (comment.parentId && commentMap[comment.parentId]) {
+        commentMap[comment.parentId].replies.push(comment);
+      } else {
+        tree.push(comment);
+      }
+    });
+    return tree;
+  };
+
+  const visibleComments = buildCommentTree(hoot.comments);
 
   return (
     <main>
@@ -47,48 +118,35 @@ const HootDetails = (props) => {
           <p>{hoot.category.toUpperCase()}</p>
           <h1>{hoot.title}</h1>
           <p>
-            {`${hoot.author.username} posted on
+            {`${hoot.author?.username || 'Unknown'} posted on
             ${new Date(hoot.createdAt).toLocaleDateString()}`}
           </p>
-            {hoot.author._id === user._id && (
-              <>
-            <Link to={`/hoots/${hootId}/edit`}>Edit</Link>
-            <button onClick={() => props.handleDeleteHoot(hootId)}>
-              Delete
-            </button>
-
-              </>
-            )}
+          {hoot.author?._id === user?._id && (
+            <>
+              <Link to={`/hoots/${hootId}/edit`}>Edit</Link>
+              <button onClick={() => handleDeleteHoot(hootId)}>Delete</button>
+            </>
+          )}
         </header>
         <p>{hoot.text}</p>
       </section>
       <section>
         <h2>Comments</h2>
-        <CommentForm handleAddComment={handleAddComment}/>
-        {!visibleComments.length && <p>There are no comments.</p>}
+        <CommentForm handleAddComment={handleAddComment} />
+        {!visibleComments.length && <p>No comments available.</p>}
         {visibleComments.map((comment) => (
-            <article key={comment._id}>
-                <header>
-                    <p>
-                        {`${comment.author.username} posted on
-                        ${new Date(comment.createdAt).toLocaleDateString()}`}
-                    </p>
-        {comment.author._id === user._id && (
-          <>
-            <Link to={`/hoots/${hootId}/comments/${comment._id}/edit`}>Edit</Link>
-
-            <button onClick={() => handleDeleteComment(comment._id)}>
-              Delete
-            </button>
-          </>
-        )}
-                </header>
-                <p>{comment.text}</p>
-            </article>
+          <Comment
+            key={comment._id}
+            comment={comment}
+            user={user}
+            hootId={hootId}
+            handleDeleteComment={handleDeleteComment}
+            history={history}
+          />
         ))}
       </section>
     </main>
   );
-}
+};
 
-export default HootDetails;
+export default withRouter(HootDetails);

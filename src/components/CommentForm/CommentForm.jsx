@@ -1,51 +1,61 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import React, { useState, useEffect } from 'react';
+import { withRouter } from 'react-router';
+import * as hootService from '../services/hootService';
 
-import * as hootService from '../../services/hootService';
-
-const CommentForm = (props) => {
+const CommentForm = ({ handleAddComment, match, history }) => {
   const [formData, setFormData] = useState({ text: '' });
-  const { hootId, commentId } = useParams();
-  const navigate = useNavigate();
+  const hootId = match.params.hootId;
+  const commentId = match.params.commentId;
 
   useEffect(() => {
-  const fetchHoot = async () => {
-    const hootData = await hootService.show(hootId);
-    // Find comment in fetched hoot data
-    setFormData(hootData.comments.find((comment) => comment._id === commentId));
-  };
-  if (hootId && commentId) fetchHoot();
-}, [hootId, commentId]);
+    if (commentId) {
+      const fetchComment = async () => {
+        try {
+          const hootData = await hootService.show(hootId);
+          const comment = hootData.comments.find((c) => c._id === commentId);
+          if (comment) {
+            setFormData({ text: comment.text });
+          }
+        } catch (error) {
+          console.error('Error fetching comment:', error);
+        }
+      };
+      fetchComment();
+    }
+  }, [hootId, commentId]);
 
   const handleChange = (evt) => {
     setFormData({ ...formData, [evt.target.name]: evt.target.value });
   };
 
-const handleSubmit = (evt) => {
-  evt.preventDefault();
-  if (hootId && commentId) {
-    hootService.updateComment(hootId, commentId, formData);
-    navigate(`/hoots/${hootId}`);
-  } else {
-    props.handleAddComment(formData);
-  }
-  setFormData({ text: '' });
-};
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
+    try {
+      if (commentId) {
+        await hootService.updateComment(hootId, commentId, formData);
+        history.push(`/hoots/${hootId}`);
+      } else {
+        await handleAddComment(formData);
+        setFormData({ text: '' });
+      }
+    } catch (error) {
+      console.error('Error submitting comment:', error);
+    }
+  };
 
   return (
     <form onSubmit={handleSubmit}>
-      <label htmlFor='text-input'>Your comment:</label>
+      <label htmlFor="text-input">Your comment:</label>
       <textarea
         required
-        type='text'
-        name='text'
-        id='text-input'
+        name="text"
+        id="text-input"
         value={formData.text}
         onChange={handleChange}
       />
-      <button type='submit'>SUBMIT COMMENT</button>
+      <button type="submit">{commentId ? 'UPDATE COMMENT' : 'SUBMIT COMMENT'}</button>
     </form>
   );
 };
 
-export default CommentForm;
+export default withRouter(CommentForm);
